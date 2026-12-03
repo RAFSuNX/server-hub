@@ -14,12 +14,28 @@ spec:
       template:
         spec:
           restartPolicy: OnFailure
+          securityContext:
+            fsGroup: 1000
           imagePullSecrets:
             - name: ghcr-secret
           containers:
             - name: oci-billing-watcher
               image: ghcr.io/rafsunx/oci-billing-watcher:latest
               command: ["python", "checker.py"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
               volumeMounts:
                 - name: oci
                   mountPath: /app/config.yaml
@@ -45,8 +61,12 @@ spec:
                   mountPath: /keys/account5.pem
                   subPath: account5.pem
                   readOnly: true
+                - name: tmp
+                  mountPath: /tmp
           volumes:
             - name: oci
               secret:
                 secretName: oci-billing
-                defaultMode: 0400
+                defaultMode: 0440
+            - name: tmp
+              emptyDir: {}
