@@ -17,6 +17,6 @@ resources:
 # Bump both to the new sha-<commit> after each build to deploy.
 images:
   - name: ghcr.io/ai-avatar-bangladesh-ltd/expertsschool
-    newTag: sha-103497ef8c9eb347dcd4658f7e00b9e9d42cbb02
+    newTag: sha-e04ba8b9ed0e65abc3b740846edb140ecc0f7d4b
   - name: ghcr.io/ai-avatar-bangladesh-ltd/expertsschool-migrate
-    newTag: sha-103497ef8c9eb347dcd4658f7e00b9e9d42cbb02
+    newTag: sha-e04ba8b9ed0e65abc3b740846edb140ecc0f7d4b
