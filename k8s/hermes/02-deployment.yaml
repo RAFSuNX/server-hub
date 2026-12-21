@@ -29,14 +29,14 @@ spec:
           env:
             # dashboard runs as a supervised s6-rc service in the same container
             - name: HERMES_DASHBOARD
-              value: "0"
+              value: "1"
             - name: TZ
               value: "Asia/Dhaka"
           ports:
             - name: gateway
               containerPort: 8642
             - name: dashboard
-              containerPort: 9119
+              containerPort: 9120
           resources:
             requests:
               cpu: "500m"
