@@ -1,0 +1,17 @@
+# Doppler ClusterSecretStore for the hermes project.
+# Auth token is a bootstrap secret created out-of-band (not in git):
+#   kubectl create secret generic doppler-hermes-token -n default \
+#     --from-literal=dopplerToken=<doppler service token for hermes/prd>
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: doppler-hermes
+spec:
+  provider:
+    doppler:
+      auth:
+        secretRef:
+          dopplerToken:
+            name: doppler-hermes-token
+            namespace: default
+            key: dopplerToken
