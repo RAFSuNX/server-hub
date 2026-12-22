@@ -30,6 +30,11 @@ spec:
             # dashboard runs as a supervised s6-rc service in the same container
             - name: HERMES_DASHBOARD
               value: "1"
+            - name: HERMES_DASHBOARD_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hermes
+                  key: HERMES_DASHBOARD_SESSION_TOKEN
             - name: TZ
               value: "Asia/Dhaka"
           ports:
