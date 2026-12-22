@@ -15,6 +15,6 @@ spec:
       targetPort: 8642
       protocol: TCP
     - name: dashboard
-      port: 80
+      port: 9120
       targetPort: 9120
       protocol: TCP
