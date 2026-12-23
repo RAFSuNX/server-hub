@@ -120,7 +120,6 @@ GitRepository "default" (branch main, 1m poll)
 | `doctorapp` | `./k8s/doctorapp` | 5m | `force: true` |
 | `open360` | `./k8s/open360` | 5m | `force: true` |
 | `hermes` | `./k8s/hermes` | 5m | |
-| `hermes-aftab` | `./k8s/hermes-aftab` | 5m | |
 | `oci` | `./k8s/oci` | 5m | `dependsOn: defaults` |
 | `utils` | `./k8s/utils` | 5m | |
 
@@ -212,7 +211,6 @@ Longhorn settings of note, from the committed HelmRelease values:
 | `her` | `her-logs` | 10 Gi |
 | `her` | `her-redis-data` | 1 Gi |
 | `hermes` | `hermes-data` | 20 Gi |
-| `hermes-aftab` | `hermes-aftab-data` | 20 Gi |
 | `open360` | `postgres-data` | 5 Gi |
 | `kube-system` | `kite-data` | 256 Mi |
 
@@ -287,7 +285,6 @@ kubectl -n <ns> describe externalsecret <name>      # why a sync failed
 | Namespace | What it is |
 |---|---|
 | **`hermes`** | `nousresearch/hermes-agent` with a watcher sidecar for activity logging, plus `camofox` headless browser (`ghcr.io/jo-inc/camofox-browser`) for browsing tasks. Daily update CronJob at 21:00. |
-| **`hermes-aftab`** | Second, isolated Hermes instance. Own namespace, own 20 Gi volume, own RBAC. No update CronJob by design. |
 
 ### Internal tooling
 
@@ -323,7 +320,6 @@ and for easy revival, not because they are broken.
 | `k8s/media/` | Full *arr stack (Jellyfin, Sonarr, Radarr, Prowlarr, Seerr, qBittorrent+WARP, FlareSolverr). Its Flux Kustomization is commented out in `kustomizations.yaml`. The `media` namespace does not exist on the cluster. These manifests still assume `hostPath` media storage that is no longer present. |
 | `k8s/blue_berrix/` | Namespace `blueberrix`. No Flux Kustomization, not deployed. |
 | `k8s/utils/homepage/`, `alist/`, `firefox/`, `transfersh/`, `n8n/` | Commented out of `k8s/utils/kustomization.yaml`. |
-| `k8s/hermes/07-update-cronjob.yaml` | Present for `hermes`; removed from `hermes-aftab` deliberately. |
 
 Reviving any of these means uncommenting the relevant resource lines (and, for
 `media`, the Kustomization block) and pushing. Check the storage assumptions first.
