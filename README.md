@@ -1,278 +1,426 @@
-# Infrastructure Overview
+# server-hub
 
-High-level architecture documentation for the 3-node homelab cluster.
+GitOps source of truth for the **`main` k3s cluster**: a 5-node, ARM64, NixOS-based
+Kubernetes cluster running production SaaS workloads, internal tooling and agents.
 
-## Architecture
+Everything in `k8s/` is reconciled onto the cluster by **Flux CD** from this
+repository's `main` branch. Nothing is applied by hand. If it is not committed here,
+it does not exist on the cluster (and `prune: true` will eventually delete it).
 
-### Hardware
-- 3x ARM servers (Neoverse-N1, 24GB RAM, 200GB disk each)
-- Geographic distribution: Different data centers
-- OS: NixOS 25.11 (declarative configuration)
+- **Repository:** `git@github.com:RAFSuNX/server-hub.git`
+- **Cluster:** `main` (k3s `v1.36.3+k3s1`, Kubernetes 1.36)
+- **Node OS:** NixOS 26.05 (Yarara), kernel 6.18.49, `containerd 2.3.2-k3s2`
+- **Architecture:** `linux/arm64` only. Every image must have an arm64 manifest.
 
-### Core Components
+> NixOS host configuration lives in a **separate repository** (`nixos_server`); the
+> nodes pull and rebuild from there. This repo is Kubernetes-only.
+
+---
+
+## 1. Cluster topology
+
+| Node | Role | Tailscale IP | CPU | RAM |
+|---|---|---|---|---|
+| `systema` | control-plane, etcd | `100.64.103.54` | 4 | 24 GB |
+| `systemb` | control-plane, etcd | `100.117.15.20` | 4 | 24 GB |
+| `systemc` | control-plane, etcd | `100.111.59.43` | 4 | 24 GB |
+| `systemd` | worker | `100.65.203.31` | 4 | 24 GB |
+| `systeme` | worker | `100.112.35.81` | 4 | 24 GB |
+
+- **Control plane:** 3-node embedded etcd quorum. Tolerates **one** node loss.
+- **Workers:** `systemd` / `systeme` carry the bulk of the pod load.
+- **Interconnect:** all nodes are joined over a **Tailscale** WireGuard mesh
+  (`100.64.0.0/10` CGNAT range). Flannel runs on top of the Tailscale interface,
+  so pod traffic between geographically separated nodes is encrypted end to end.
+- **No node exposes an inbound port.** There are no LoadBalancers, no NodePorts and
+  no Ingress controller. All public traffic arrives through Cloudflare Tunnels.
+
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                      Tailscale VPN Mesh                     │
-│                  (Encrypted WireGuard tunnel)               │
-└─────────────────────────────────────────────────────────────┘
-           │                  │                  │
-    ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
-    │   systema   │   │   systemb   │   │   systemc   │
-    │  (control)  │   │  (control)  │   │  (control)  │
-    │   (etcd)    │   │   (etcd)    │   │   (etcd)    │
-    │   (worker)  │   │   (worker)  │   │   (worker)  │
-    └──────┬──────┘   └──────┬──────┘   └──────┬──────┘
-           │                  │                  │
-           └──────────────────┴──────────────────┘
+                         Internet
                              │
                    ┌─────────▼─────────┐
-                   │   k3s Cluster     │
-                   │  (Kubernetes)     │
-                   └───────────────────┘
+                   │  Cloudflare edge  │  TLS terminated here, DNS here
+                   └─────────┬─────────┘
+                             │  outbound-only QUIC tunnels
+      ┌──────────────────────┴──────────────────────┐
+      │              cloudflared pods               │
+      │  default/DaemonSet · her/2 · expertsschool/2│
+      └──────────────────────┬──────────────────────┘
+                             │  ClusterIP services
+┌────────────────────────────▼────────────────────────────────┐
+│                    k3s cluster "main"                       │
+│  systema   systemb   systemc  │  systemd   systeme          │
+│  control-plane + etcd         │  workers                    │
+└────────────────────────────┬────────────────────────────────┘
+                             │
+                 ┌───────────▼───────────┐
+                 │  Longhorn (3 replicas)│  all persistent state
+                 └───────────────────────┘
 ```
 
-## Networking
+---
 
-### Mesh Network
-- **Tailscale VPN**: All servers connected via encrypted WireGuard tunnel
-- **Flannel CNI**: Kubernetes pod network over Tailscale interface
-- **Private IPs**: 100.x.x.x range (Tailscale CGNAT)
-- **Exit nodes**: All servers advertise as exit nodes
+## 2. Repository layout
 
-### Ingress
-- **Cloudflare Tunnels**: 3x cloudflared daemonsets (one per node)
-- **No exposed ports**: All external traffic through Cloudflare
-- **DNS**: Managed by Cloudflare
-- **SSL/TLS**: Terminated at Cloudflare edge
-
-### Internal DNS
-- **CoreDNS**: 3 replicas with pod anti-affinity
-- **High availability**: Survives single node failure
-- **Service discovery**: Automatic for all Kubernetes services
-
-## Storage Architecture
-
-### Two-tier Storage Strategy
-
-#### Tier 1: Critical Data (Longhorn)
-- **Replication**: 3 replicas across nodes (per volume policy)
-- **Technology**: Longhorn distributed block storage (CSI)
-- **Use case**: Databases, config data, application state
-- **Characteristics**:
-  - Durable replicated volumes with Kubernetes-native management
-  - Supports snapshots and backup workflows
-  - ~30GB total usage
-
-#### Tier 2: Media Storage (GlusterFS)
-- **Replication**: None (distributed only)
-- **Technology**: GlusterFS distributed volume
-- **Use case**: Movies, TV shows, downloads (non-critical)
-- **Characteristics**:
-  - Maximum capacity utilization
-  - No replication overhead
-  - ~250GB per node
-
-### Storage Flow
 ```
-Application Write
-       │
-       ▼
-┌──────────────┐
-│ Kubernetes   │
-│     PVC      │
-└──────┬───────┘
-       │
-       ├─────────────────┬─────────────────┐
-       │                 │                 │
-       ▼                 ▼                 ▼
- ┌─────────┐       ┌─────────┐       ┌─────────┐
- │ systema │◄─────►│ systemb │◄─────►│ systemc │
- │Longhorn │       │Longhorn │       │Longhorn │
- └─────────┘       └─────────┘       └─────────┘
-  (replica)         (replica)         (replica)
+server-hub/
+├── flux/clusters/main/default/     # Flux bootstrap: controllers + sync + Kustomizations
+│   ├── gotk-components.yaml        #   generated by `flux bootstrap`, do not edit
+│   ├── gotk-sync.yaml              #   GitRepository "default" -> this repo, branch main
+│   └── kustomizations.yaml         #   one Flux Kustomization per app/namespace
+├── k8s/
+│   ├── kube-system/                # platform layer (Longhorn, ESO, Prometheus, Kite)
+│   ├── default/                    # cluster-wide: secret stores + cloudflared DaemonSet
+│   ├── <namespace>/                # one directory per application namespace
+│   │   ├── 00-namespace.yaml
+│   │   ├── 01-secret.yaml          # ExternalSecret, never a literal Secret
+│   │   ├── 02-configmap.yaml
+│   │   ├── 03..NN-*.yaml           # storage, workloads, services, HPA, PDB, jobs
+│   │   └── kustomization.yaml      # explicit resource list (nothing is auto-globbed)
+│   └── STRUCTURE.md                # file-numbering convention
+└── docs/                           # design notes and migration plans
 ```
 
-## High Availability
+### Conventions
 
-### Control Plane
-- **k3s embedded etcd**: 3-node quorum (tolerates 1 failure)
-- **API servers**: Running on all 3 nodes
-- **Scheduler/Controller**: Leader election across nodes
+- **Numbered prefixes** describe apply order and intent: `00` namespace, `01` secrets
+  or RBAC, `02` config, `03+` storage, workloads, services, autoscaling, jobs.
+- **`kustomization.yaml` is an explicit allowlist.** Adding a file to a directory does
+  nothing until it is listed. This is deliberate: it is how resources are parked
+  without deleting them (see [section 8](#8-parked-and-not-deployed)).
+  A file referenced but not committed breaks the whole Flux build for that namespace.
+- **Images are pinned to `sha-<commit>`** for first-party apps. A deploy is a commit
+  that bumps the tag, with a message of the form
+  `deploy: <app> sha-<short> (<what changed>)`.
+- **Secrets are never committed.** Only `ExternalSecret` objects, which resolve from
+  Doppler at runtime.
 
-### Data Plane
-- **Pod distribution**: Spread across nodes with anti-affinity rules
-- **CoreDNS**: 3 replicas (1 per node)
-- **Metrics server**: 2 replicas
-- **Longhorn manager**: DaemonSet across all nodes
+---
 
-### Failure Scenarios
-- **1 node down**: Cluster operational, etcd maintains quorum
-- **2 nodes down**: Cluster degraded, some services unavailable
-- **Storage**: Replicated volumes typically survive single-node failure (depends on replica placement)
+## 3. GitOps and reconciliation
 
-## Management
+Flux controllers (`source`, `kustomize`, `helm`, `notification`) run in the
+**`default`** namespace, not `flux-system`.
 
-### Infrastructure as Code
-
-#### NixOS Configuration (System Level)
 ```
-nixos/
-├── flake.nix           # Flake definition
-├── modules/            # Shared configuration
-│   ├── common.nix      # Base system config
-│   ├── k3s.nix         # Kubernetes setup
-│   ├── glusterfs.nix   # Media storage
-│   ├── longhorn.nix    # Longhorn host requirements
-│   ├── rclone.nix      # Cloud mounts
-│   ├── hza-smb.nix     # SMB mounts
-│   └── security.nix    # Firewall, fail2ban
-└── hosts/              # Per-server config
-    ├── systema/
-    ├── systemb/
-    └── systemc/
+GitRepository "default" (branch main, 1m poll)
+        │
+        └─> Kustomization "default"  -> ./flux/clusters/main/default
+                  │
+                  └─> all per-app Kustomizations below
 ```
 
-**Deployment**: `./deploy.sh <server>` rebuilds and activates NixOS config
+| Kustomization | Path | Interval | Notes |
+|---|---|---|---|
+| `kube-system-apps` | `./k8s/kube-system` | 10m | Longhorn, ESO, Prometheus, Kite. Health-gated on the ESO HelmRelease. |
+| `defaults` | `./k8s/default` | 5m | `dependsOn: kube-system-apps`. Secret stores + cloudflared. |
+| `amanat` | `./k8s/amanat` | 5m | `force: true` (immutable migration Job) |
+| `her` | `./k8s/her` | 10m | `force: true` |
+| `expertsschool` | `./k8s/expertsschool` | 5m | `force: true` |
+| `doctorapp` | `./k8s/doctorapp` | 5m | `force: true` |
+| `open360` | `./k8s/open360` | 5m | `force: true` |
+| `hermes` | `./k8s/hermes` | 5m | |
+| `hermes-aftab` | `./k8s/hermes-aftab` | 5m | |
+| `oci` | `./k8s/oci` | 5m | `dependsOn: defaults` |
+| `utils` | `./k8s/utils` | 5m | |
 
-#### Kubernetes Manifests (Application Level)
-```
-k8s/
-├── 00-namespaces/      # Namespace definitions
-└── <namespace>/
-    └── <app>/
-        ├── 01-rbac.yaml       # RBAC (if needed)
-        ├── 02-storage.yaml    # PVCs
-        ├── 03-deployment.yaml # Workloads
-        └── 04-service.yaml    # Services
-```
+All Kustomizations run with **`prune: true`**: removing a resource from git deletes it
+from the cluster.
 
-**Deployment**: `kubectl apply -R -f k8s/<namespace>/`
+**`force: true`** exists because immutable fields (a `Job`'s pod template, a
+`StatefulSet`'s volume claim template, an initContainer image tag) cannot be patched
+in place. Flux deletes and recreates the object instead of failing the reconcile.
+It is set only on namespaces that ship migration Jobs.
 
-### Deployment Workflow
+### Deploying a change
 
-1. **NixOS Changes** (system-level):
-   ```bash
-   cd nixos/
-   ./deploy.sh systema  # Deploy to systema
-   ```
-
-2. **Application Changes** (Kubernetes-level):
-   ```bash
-   kubectl apply -f k8s/media/jellyfin/
-   ```
-
-3. **Verification**:
-   ```bash
-   kubectl get pods -A           # Check all pods
-   kubectl top nodes             # Resource usage
-   kubectl -n longhorn-system get pods  # Longhorn status
-   ```
-
-## Data Flow
-
-### Write Operation (Critical Data)
-```
-App Write Request
-    ↓
-Kubernetes PVC
-    ↓
-Longhorn CSI Driver
-    ↓
-Longhorn volume engine on active node
-    ↓
-Synchronous replicas on other nodes
-    ↓
-Acknowledge (per volume replica policy)
-```
-
-### Read Operation (Media)
-```
-App Read Request
-    ↓
-GlusterFS Mount (/mnt/storage)
-    ↓
-Direct read from local disk
-(No network overhead)
-```
-
-## Security
-
-### Network Security
-- **Tailscale**: End-to-end encryption between nodes
-- **Firewall**: Public interface allows SSH only
-- **Fail2ban**: Permanent ban after 3 failed attempts
-- **No exposed services**: All external via Cloudflare Tunnels
-
-### Access Control
-- **SSH**: Key-based only, no password auth
-- **Kubernetes RBAC**: Role-based access for workloads
-- **Secrets**: Stored in `/etc/nixos/secrets/` (not in git)
-
-## Monitoring
-
-### Built-in
-- **Prometheus**: Metrics collection (10-day retention)
-- **Grafana**: Visualization dashboards
-- **Node Exporter**: System metrics from all nodes
-- **VNStat**: Network usage tracking
-
-### Health Checks
 ```bash
-# Cluster health
-kubectl get nodes
-kubectl top nodes
+# 1. edit the manifest, commit, push
+git add k8s/expertsschool/05-deployment.yaml
+git commit -m "deploy: expertsschool sha-abc1234 (fix checkout redirect)"
+git push
 
-# Storage health
-kubectl -n longhorn-system get pods
-df -h /mnt/storage
+# 2. wait for the 1m git poll, or force it
+flux reconcile source git default
+flux reconcile kustomization expertsschool --with-source
 
-# Network health
-tailscale status
+# 3. watch it land
+kubectl -n expertsschool rollout status deploy/expertsschool
 ```
 
-## Maintenance
+### Checking reconcile health
 
-### Rolling Updates
-Safe server reboot sequence:
-1. Drain node: `kubectl drain <node> --ignore-daemonsets`
-2. Reboot: `ssh <node> sudo reboot`
-3. Wait for node ready
-4. Uncordon: `kubectl uncordon <node>`
-5. Repeat for next node
+```bash
+flux get all -A                       # everything, with ready state and revision
+flux get kustomizations -A            # per-app sync status
+flux logs --level=error --since=30m   # why a reconcile failed
+kubectl -n default get kustomization -o wide
+```
 
-### Cleanup
-- **Container images**: Automatic pruning
-- **Journal logs**: Vacuum to 100MB
-- **Nix store**: Weekly garbage collection
-- **Old generations**: Auto-delete after 7 days
+---
 
-## Key Decisions
+## 4. Platform services
 
-### Why NixOS?
-- Declarative configuration (infrastructure as code)
-- Atomic rollbacks if deployment fails
-- Reproducible system state across all nodes
-- Easy to version control entire system
+| Component | Namespace | Version | Purpose |
+|---|---|---|---|
+| **Longhorn** | `longhorn-system` | HelmRelease 1.8.2 | Replicated block storage (CSI). Default StorageClass. |
+| **External Secrets Operator** | `default` | v2.10.0 | Syncs Doppler secrets into Kubernetes Secrets. |
+| **kube-prometheus-stack** | `kube-system` | HelmRelease 82.5.0 | Prometheus v3.10, operator, kube-state-metrics, node-exporter. |
+| **Kite** | `kube-system` | `latest` | Web dashboard for the cluster. |
+| **cloudflared** | `default` + per-app | 2026.6.1 | Outbound tunnels to the Cloudflare edge. |
+| **CoreDNS** | `kube-system` | 1.14.6 | Cluster DNS (`10.43.0.10`). |
+| **metrics-server** | `kube-system` | v0.9.0 | Feeds `kubectl top` and the HPAs. |
+| **Flux CD** | `default` | source/kustomize v1.8.5, helm v1.5.5, notification v1.8.4 | Reconciliation. |
 
-### Why k3s over k8s?
-- Lightweight (single binary)
-- Embedded etcd (no external dependency)
-- Perfect for edge/homelab scenarios
-- Full Kubernetes API compatibility
+Helm charts are **not** installed with the `helm` CLI. Each is a committed
+`HelmRepository` + `HelmRelease` pair under `k8s/kube-system/<component>/`, reconciled
+by Flux's helm-controller. Upgrading means bumping `spec.chart.spec.version` in git.
 
-### Why Longhorn + GlusterFS?
-- **Longhorn**: Kubernetes-native replicated block storage
-- **GlusterFS**: Capacity optimization for media
-- Right tool for each use case
+---
 
-### Why Tailscale?
-- Zero-trust mesh network
-- No firewall port forwarding needed
-- Automatic NAT traversal
-- Encrypted by default
+## 5. Storage
 
-## Further Reading
+Longhorn is the only storage backend. There is no GlusterFS, no NFS and no hostPath
+in any deployed workload.
 
-- **Application details**: See `k8s/STRUCTURE.md`
-- **NixOS configs**: See `nixos/modules/`
-- **Troubleshooting**: Check Prometheus/Grafana dashboards
+| StorageClass | Default | Replicas | Notes |
+|---|---|---|---|
+| `longhorn` | yes | 3 | Used by every PVC in the cluster. |
+| `longhorn-static` | no | 3 | Available for pre-provisioned volumes. |
+
+Longhorn settings of note, from the committed HelmRelease values:
+
+- `defaultReplicaCount: 3` and `defaultClassReplicaCount: 3`. Every volume survives
+  the loss of any single node.
+- `storageMinimalAvailablePercentage: 10`.
+- `backupTarget: ""` and `longhornUI.replicas: 0`. **There is no off-cluster backup
+  target configured and the Longhorn UI is scaled to zero.** Longhorn protects
+  against node loss, not against deletion or corruption.
+- Data path on each node: `/var/lib/longhorn/`.
+
+### Persistent volumes in use
+
+| Namespace | PVC | Size |
+|---|---|---|
+| `amanat` | `data-postgres-0` | 10 Gi |
+| `amanat` | `data-postgres-audit-0` | 5 Gi |
+| `amanat` | `data-redis-0` | 2 Gi |
+| `doctorapp` | `data-doctorapp-db-0` | 1 Gi |
+| `expertsschool` | `data-postgres-0` | 20 Gi |
+| `expertsschool` | `expertsschool-redis-data` | 1 Gi |
+| `her` | `her-postgres-data` | 10 Gi |
+| `her` | `her-logs` | 10 Gi |
+| `her` | `her-redis-data` | 1 Gi |
+| `hermes` | `hermes-data` | 20 Gi |
+| `hermes-aftab` | `hermes-aftab-data` | 20 Gi |
+| `open360` | `postgres-data` | 5 Gi |
+| `kube-system` | `kite-data` | 256 Mi |
+
+The only application-level backup is `amanat`'s `db-backup` CronJob (daily 20:00).
+Other databases have no scheduled dump.
+
+```bash
+# volume health across the cluster
+kubectl -n longhorn-system get volumes.longhorn.io \
+  -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness'
+
+# map a Longhorn volume back to its PVC
+kubectl -n longhorn-system get volume <pvc-uuid> \
+  -o jsonpath='{.status.kubernetesStatus.namespace}/{.status.kubernetesStatus.pvcName}{"\n"}'
+
+# Longhorn UI (scaled to 0 by default)
+kubectl -n longhorn-system scale deploy/longhorn-ui --replicas=1
+kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80
+```
+
+---
+
+## 6. Secrets
+
+No plaintext secret is committed. **Doppler** is the single source of truth, surfaced
+through the External Secrets Operator.
+
+`ClusterSecretStore`s (defined in `k8s/default/secret-stores/`):
+
+| Store | Scope |
+|---|---|
+| `doppler` | Shared cluster-wide values (GHCR pull credentials, tunnel tokens) |
+| `doppler-her` | `her` project |
+| `doppler-expertsschool` | `expertsschool` project |
+| `doppler-amanat` | `amanat` project |
+| `doppler-hermes` | `hermes` project |
+
+Each app declares an `ExternalSecret` that materialises a Kubernetes `Secret` in its
+own namespace. To rotate a credential, change it in Doppler; ESO re-syncs on its
+refresh interval, and the consuming pod picks it up on its next restart.
+
+Two documented exceptions, both deliberate and both noted in-repo:
+
+- `utils/agentrouter-login-script` ConfigMap holds credentials and is created
+  out-of-band with `kubectl`, not committed.
+- `doctorapp` is a **test** deployment with throwaway credentials inline in its
+  manifests. See `k8s/doctorapp/README.md`. It must move to Doppler before it
+  carries real data.
+
+```bash
+kubectl get clustersecretstore                      # store health
+kubectl get externalsecret -A                       # per-app sync status
+kubectl -n <ns> describe externalsecret <name>      # why a sync failed
+```
+
+---
+
+## 7. Workloads
+
+### Production applications
+
+| Namespace | What it is | Components |
+|---|---|---|
+| **`expertsschool`** | Public e-learning platform (`ghcr.io/ai-avatar-bangladesh-ltd/expertsschool`). The busiest workload. | App Deployment (HPA 3-8, CPU 60% / memory 75%), PDB `minAvailable: 2`, Postgres 17 StatefulSet (20 Gi), Redis 7, 2x cloudflared |
+| **`her`** | `her-server` (`ghcr.io/rafsunx/her-server`) | App Deployment (HPA 2-6, CPU 70%), Postgres with **pgvector**, Redis 7, log-collector sidecar Deployment, 2x cloudflared |
+| **`amanat`** | `ghcr.io/rafsunx/amanat` plus a sync worker | App Deployment, `amanat-sync` worker, Postgres 17 StatefulSet, separate **Postgres audit** StatefulSet, Redis, migration Job, daily `db-backup` CronJob (20:00) |
+| **`open360`** | `ghcr.io/rafsunx/open360` | App Deployment, Postgres StatefulSet (digest-pinned), Redis |
+| **`doctorapp`** | **Test** deploy of the DoctorAPP backend and clinic dashboard | `doctorapp`, `clinic-dashboard`, `doctorapp-db` (Postgres 16). Mocked integrations, inline test credentials. |
+
+### Agents
+
+| Namespace | What it is |
+|---|---|
+| **`hermes`** | `nousresearch/hermes-agent` with a watcher sidecar for activity logging, plus `camofox` headless browser (`ghcr.io/jo-inc/camofox-browser`) for browsing tasks. Daily update CronJob at 21:00. |
+| **`hermes-aftab`** | Second, isolated Hermes instance. Own namespace, own 20 Gi volume, own RBAC. No update CronJob by design. |
+
+### Internal tooling
+
+| Namespace | Service | Purpose |
+|---|---|---|
+| `utils` | `litellm` | LLM gateway / proxy (`ghcr.io/berriai/litellm:main-stable`) |
+| `utils` | `searxng` + `searxng-redis` | Private metasearch |
+| `utils` | `agentrouter-login` CronJob | Session refresh, every 50 minutes |
+| `oci` | `oci-billing-bot` + CronJob (16:00 daily) | Oracle Cloud billing watcher. Runs non-root with resource limits. |
+| `kube-system` | `kite` | Cluster dashboard |
+
+### Autoscaling and disruption budgets
+
+| Namespace | Target | Min | Max | Triggers |
+|---|---|---|---|---|
+| `expertsschool` | `expertsschool` | 3 | 8 | CPU 60%, memory 75% |
+| `her` | `her-server` | 2 | 6 | CPU 70% |
+
+`expertsschool` additionally carries a PodDisruptionBudget with `minAvailable: 2`, so
+it stays served through a node drain. Longhorn ships its own PDBs for the CSI
+components and instance managers; expect `kubectl drain` to require
+`--ignore-daemonsets` and some patience while Longhorn evicts replicas.
+
+---
+
+## 8. Parked and not deployed
+
+These are committed but intentionally **not** reconciled. They are kept for reference
+and for easy revival, not because they are broken.
+
+| Path | Status |
+|---|---|
+| `k8s/media/` | Full *arr stack (Jellyfin, Sonarr, Radarr, Prowlarr, Seerr, qBittorrent+WARP, FlareSolverr). Its Flux Kustomization is commented out in `kustomizations.yaml`. The `media` namespace does not exist on the cluster. These manifests still assume `hostPath` media storage that is no longer present. |
+| `k8s/blue_berrix/` | Namespace `blueberrix`. No Flux Kustomization, not deployed. |
+| `k8s/utils/homepage/`, `alist/`, `firefox/`, `transfersh/`, `n8n/` | Commented out of `k8s/utils/kustomization.yaml`. |
+| `k8s/hermes/07-update-cronjob.yaml` | Present for `hermes`; removed from `hermes-aftab` deliberately. |
+
+Reviving any of these means uncommenting the relevant resource lines (and, for
+`media`, the Kustomization block) and pushing. Check the storage assumptions first.
+
+---
+
+## 9. Operations
+
+### Daily health check
+
+```bash
+kubectl get nodes -o wide
+kubectl top nodes
+flux get kustomizations -A
+kubectl get pods -A --field-selector=status.phase!=Running | grep -v Completed
+kubectl -n longhorn-system get volumes.longhorn.io \
+  -o custom-columns='NAME:.metadata.name,ROBUSTNESS:.status.robustness' | grep -v healthy
+```
+
+### Node maintenance (rolling reboot)
+
+Do **one node at a time** and confirm etcd quorum and Longhorn robustness between
+each. With 3 control-plane nodes there is zero margin for a second failure.
+
+```bash
+kubectl drain systemd --ignore-daemonsets --delete-emptydir-data --timeout=10m
+# ... reboot / rebuild the node from the nixos_server repo ...
+kubectl wait --for=condition=Ready node/systemd --timeout=10m
+kubectl uncordon systemd
+
+# before touching the next node, confirm every volume is back to healthy
+kubectl -n longhorn-system get volumes.longhorn.io \
+  -o custom-columns='NAME:.metadata.name,ROBUSTNESS:.status.robustness'
+```
+
+### Rollback
+
+A rollback is a git revert, not a `kubectl` command.
+
+```bash
+git revert <bad-commit>
+git push
+flux reconcile kustomization <app> --with-source
+```
+
+For an urgent stop-the-bleeding rollback of a single Deployment,
+`kubectl rollout undo` works, **but Flux will restore the committed state within the
+reconcile interval**. Always follow it with the revert.
+
+### Suspending reconciliation
+
+Needed when debugging by hand, since Flux will otherwise revert your changes.
+
+```bash
+flux suspend kustomization expertsschool
+# ... debug ...
+flux resume kustomization expertsschool
+```
+
+### Logs and debugging
+
+```bash
+kubectl -n <ns> logs -l app=<app> --tail=200 -f
+kubectl -n <ns> describe pod <pod>
+kubectl -n <ns> get events --sort-by=.lastTimestamp | tail -30
+kubectl -n kube-system port-forward svc/prometheus-kube-prometheus-prometheus 9090:9090
+```
+
+---
+
+## 10. Known gaps
+
+Tracked honestly so nobody is surprised at 3am.
+
+1. **No off-cluster backups.** Longhorn's `backupTarget` is empty. Only `amanat` has
+   a database dump CronJob. Losing the cluster loses `expertsschool`, `her`,
+   `open360` and `hermes` state. This is the highest-priority gap.
+2. **No alerting.** Prometheus collects, Flux has a notification-controller, but
+   there is no Alertmanager route or notification Provider configured. Failures are
+   discovered by looking.
+3. **`latest` image tags** on `kite`, `oci-billing-bot`, `doctorapp`,
+   `hermes`, `open360` and `searxng`. Restarts are not reproducible for these.
+4. **Single-region storage domain.** Longhorn replicates across nodes, not across
+   failure domains. Two simultaneous node losses are unrecoverable for a volume.
+5. **`doctorapp` holds credentials in plain manifests.** Acceptable while it is a
+   test deploy; blocking before it carries real data.
+6. **`k8s/media/` is stale**, not merely parked. Its storage assumptions no longer
+   match the cluster.
+
+---
+
+## 11. Reference
+
+- `k8s/STRUCTURE.md` - file-numbering convention. Note that its "Current Structure"
+  section predates the current namespace layout and describes the parked media stack.
+- `k8s/doctorapp/README.md` - what the test deploy mocks and what must change before
+  it is real.
+- `docs/expertsschool-migrate-to-doks.md` - costed plan for moving the
+  `expertsschool` compute to managed DigitalOcean Kubernetes in Singapore. Not
+  executed; the workload still runs here.
