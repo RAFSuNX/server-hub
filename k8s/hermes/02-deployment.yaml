@@ -2,10 +2,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: hermes
+  name: default
   namespace: hermes
   labels:
-    app: hermes
+    app: default
 spec:
   replicas: 1
   # RWO Longhorn volume + single stateful process -> never run two at once
@@ -13,11 +13,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: hermes
+      app: default
   template:
     metadata:
       labels:
-        app: hermes
+        app: default
     spec:
       serviceAccountName: hermes
       containers:

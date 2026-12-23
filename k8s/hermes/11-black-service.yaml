@@ -1,0 +1,20 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: black
+  namespace: hermes
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.9.11
+  selector:
+    app: black
+  ports:
+    - name: gateway
+      port: 8642
+      targetPort: 8642
+      protocol: TCP
+    - name: dashboard
+      port: 9120
+      targetPort: 9120
+      protocol: TCP

@@ -1,0 +1,15 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: black-data
+  namespace: hermes
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # Separate volume from hermes-data: the PVC *is* the profile boundary
+  # (own /opt/data -> own config.yaml, state.db, skills, workspace).
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi

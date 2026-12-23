@@ -20,6 +20,7 @@ spec:
                 - kubectl
                 - rollout
                 - restart
-                - deployment/hermes
+                - deployment/default
+                - deployment/black
                 - -n
                 - hermes

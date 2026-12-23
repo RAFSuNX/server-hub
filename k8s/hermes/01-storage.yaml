@@ -2,6 +2,9 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
+  # Backs the "default" profile. Name kept as hermes-data deliberately: renaming a
+  # PVC is a delete+create, and longhorn's reclaimPolicy is Delete, so a rename
+  # would destroy the bound volume. Rename only via a Retain + rebind migration.
   name: hermes-data
   namespace: hermes
 spec:

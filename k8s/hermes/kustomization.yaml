@@ -10,3 +10,7 @@ resources:
   - 06-rbac.yaml
   - 07-update-cronjob.yaml
   - 08-external-secret.yaml
+  # "black" profile: second agent instance, own PVC, shared camofox + dashboard token
+  - 09-black-storage.yaml
+  - 10-black-deployment.yaml
+  - 11-black-service.yaml

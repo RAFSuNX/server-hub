@@ -1,0 +1,62 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: black
+  namespace: hermes
+  labels:
+    app: black
+spec:
+  replicas: 1
+  # RWO Longhorn volume + single stateful process -> never run two at once
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: black
+  template:
+    metadata:
+      labels:
+        app: black
+    spec:
+      serviceAccountName: hermes
+      containers:
+        - name: hermes
+          image: nousresearch/hermes-agent:latest
+          imagePullPolicy: Always
+          # gateway mode: persistent daemon serving chat platforms + OpenAI-compatible API
+          args: ["gateway", "run"]
+          env:
+            # dashboard runs as a supervised s6-rc service in the same container
+            - name: HERMES_DASHBOARD
+              value: "0"
+            # shares the `hermes` Secret: one dashboard session token for both profiles
+            - name: HERMES_DASHBOARD_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hermes
+                  key: HERMES_DASHBOARD_SESSION_TOKEN
+            - name: TZ
+              value: "Asia/Dhaka"
+          ports:
+            - name: gateway
+              containerPort: 8642
+            - name: dashboard
+              containerPort: 9120
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+            limits:
+              # 2-4Gi recommended; Chromium browser-automation is the memory hog
+              cpu: "2000m"
+              memory: "4Gi"
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+      # No watcher sidecar: it runs /opt/data/workspace/log/watcher.py, which only
+      # exists on the hermes profile's volume. Add it once black's workspace has one.
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: black-data
