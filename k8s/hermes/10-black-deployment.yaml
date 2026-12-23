@@ -38,10 +38,6 @@ spec:
                   key: HERMES_DASHBOARD_SESSION_TOKEN
             - name: TZ
               value: "Asia/Dhaka"
-            # /opt/data/bin is on the PVC, so tools installed there (yt-dlp)
-            # survive the daily restart that wipes the container filesystem.
-            # Rest of the chain mirrors the image's own PATH; setting this env
-            # replaces it wholesale rather than appending.
             - name: PATH
               value: "/opt/data/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           ports:
