@@ -210,7 +210,8 @@ Longhorn settings of note, from the committed HelmRelease values:
 | `her` | `her-postgres-data` | 10 Gi |
 | `her` | `her-logs` | 10 Gi |
 | `her` | `her-redis-data` | 1 Gi |
-| `hermes` | `hermes-data` | 20 Gi |
+| `hermes` | `hermes-data` (default profile) | 20 Gi |
+| `hermes` | `black-data` (black profile) | 20 Gi |
 | `open360` | `postgres-data` | 5 Gi |
 | `kube-system` | `kite-data` | 256 Mi |
 
@@ -284,7 +285,22 @@ kubectl -n <ns> describe externalsecret <name>      # why a sync failed
 
 | Namespace | What it is |
 |---|---|
-| **`hermes`** | `nousresearch/hermes-agent` with a watcher sidecar for activity logging, plus `camofox` headless browser (`ghcr.io/jo-inc/camofox-browser`) for browsing tasks. Daily update CronJob at 21:00. |
+| **`hermes`** | Two named agent profiles of `nousresearch/hermes-agent`, plus a shared `camofox` headless browser (`ghcr.io/jo-inc/camofox-browser`) for browsing tasks. Daily update CronJob at 21:00 restarts both. |
+
+Both profiles live in the `hermes` namespace and share the `hermes`
+ServiceAccount, its RBAC, the camofox browser and the dashboard session token.
+The PVC is the profile boundary: each gets its own `/opt/data`, so its own
+`config.yaml`, `state.db`, skills and workspace.
+
+| Profile | Deployment | ClusterIP | Volume | Notes |
+|---|---|---|---|---|
+| `default` | `default` | `10.43.9.9` | `hermes-data` | The original instance. Runs the workspace watcher sidecar. |
+| `black` | `black` | `10.43.9.11` | `black-data` | No watcher sidecar: it execs `/opt/data/workspace/log/watcher.py`, which only exists on the default profile's volume. |
+
+`hermes-data` keeps its original name on purpose. Renaming a PVC is a
+delete-and-create, and the `longhorn` StorageClass reclaims with `Delete`, so a
+rename would destroy the bound volume. Renaming it needs a Retain-and-rebind
+migration, not a manifest edit.
 
 ### Internal tooling
 
