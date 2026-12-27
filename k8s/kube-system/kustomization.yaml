@@ -5,15 +5,17 @@ resources:
   - longhorn/00-namespace.yaml
   - longhorn/01-helmrepo.yaml
   - longhorn/02-helmrelease.yaml
+  # Rebuild 2026-12-28: Longhorn only until storage is verified healthy.
+  # Uncomment the rest in order once Longhorn is Ready.
   # External Secrets Operator — operator only; ClusterSecretStores are in eso-stores kustomization (dependsOn this)
-  - external-secrets/01-helmrepo.yaml
-  - external-secrets/02-helmrelease.yaml
+  # - external-secrets/01-helmrepo.yaml
+  # - external-secrets/02-helmrelease.yaml
   # Kite — cluster dashboard
-  - kite/00-secret.yaml
-  - kite/01-rbac.yaml
-  - kite/02-storage.yaml
-  - kite/03-deployment.yaml
-  - kite/04-service.yaml
+  # - kite/00-secret.yaml
+  # - kite/01-rbac.yaml
+  # - kite/02-storage.yaml
+  # - kite/03-deployment.yaml
+  # - kite/04-service.yaml
   # Prometheus
-  - prometheus/01-helmrepository.yaml
-  - prometheus/02-helmrelease.yaml
+  # - prometheus/01-helmrepository.yaml
+  # - prometheus/02-helmrelease.yaml

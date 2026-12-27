@@ -16,64 +16,67 @@ spec:
       kind: HelmRelease
       name: external-secrets
       namespace: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: defaults
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/default
-  prune: true
-  dependsOn:
-    - name: kube-system-apps
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: amanat
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/amanat
-  prune: true
-  # force: migration Job is immutable — replaced automatically on every sync
-  force: true
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: her
-  namespace: default
-spec:
-  interval: 10m
-  path: ./k8s/her
-  prune: true
-  # force: immutable-field changes (e.g. migrate Job image tag) are replaced automatically
-  force: true
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: hermes
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/hermes
-  prune: true
-  sourceRef:
-    kind: GitRepository
-    name: default
+# Rebuild 2026-12-28: everything below is commented out until Longhorn is
+# verified healthy. Re-enable in order: defaults (secret stores) first, then
+# the apps. ./k8s/kube-system is likewise trimmed to Longhorn only.
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: defaults
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/default
+#   prune: true
+#   dependsOn:
+#     - name: kube-system-apps
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: amanat
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/amanat
+#   prune: true
+#   # force: migration Job is immutable — replaced automatically on every sync
+#   force: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: her
+#   namespace: default
+# spec:
+#   interval: 10m
+#   path: ./k8s/her
+#   prune: true
+#   # force: immutable-field changes (e.g. migrate Job image tag) are replaced automatically
+#   force: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: hermes
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/hermes
+#   prune: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
 # ---
 # apiVersion: kustomize.toolkit.fluxcd.io/v1
 # kind: Kustomization
@@ -87,77 +90,76 @@ spec:
 #   sourceRef:
 #     kind: GitRepository
 #     name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: open360
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/open360
-  prune: true
-  # force: immutable-field changes (initContainer image tag) replaced automatically
-  force: true
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: utils
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/utils
-  prune: true
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: oci
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/oci
-  prune: true
-  dependsOn:
-    - name: defaults
-  sourceRef:
-    kind: GitRepository
-    name: default
----
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: expertsschool
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/expertsschool
-  prune: true
-  # force: immutable-field changes (e.g. migrate Job image tag) are replaced automatically
-  force: true
-  sourceRef:
-    kind: GitRepository
-    name: default
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: doctorapp
-  namespace: default
-spec:
-  interval: 5m
-  path: ./k8s/doctorapp
-  prune: true
-  # force: immutable-field changes (StatefulSet/initContainer) replaced automatically
-  force: true
-  sourceRef:
-    kind: GitRepository
-    name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: open360
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/open360
+#   prune: true
+#   # force: immutable-field changes (initContainer image tag) replaced automatically
+#   force: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: utils
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/utils
+#   prune: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: oci
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/oci
+#   prune: true
+#   dependsOn:
+#     - name: defaults
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: expertsschool
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/expertsschool
+#   prune: true
+#   # force: immutable-field changes (e.g. migrate Job image tag) are replaced automatically
+#   force: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: doctorapp
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/doctorapp
+#   prune: true
+#   # force: immutable-field changes (StatefulSet/initContainer) replaced automatically
+#   force: true
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
