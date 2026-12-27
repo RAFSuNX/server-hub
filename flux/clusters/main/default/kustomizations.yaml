@@ -16,24 +16,23 @@ spec:
       kind: HelmRelease
       name: external-secrets
       namespace: default
-# Rebuild 2026-12-28: everything below is commented out until Longhorn is
-# verified healthy. Re-enable in order: defaults (secret stores) first, then
-# the apps. ./k8s/kube-system is likewise trimmed to Longhorn only.
-# ---
-# apiVersion: kustomize.toolkit.fluxcd.io/v1
-# kind: Kustomization
-# metadata:
-#   name: defaults
-#   namespace: default
-# spec:
-#   interval: 5m
-#   path: ./k8s/default
-#   prune: true
-#   dependsOn:
-#     - name: kube-system-apps
-#   sourceRef:
-#     kind: GitRepository
-#     name: default
+# Rebuild 2026-12-28: apps below stay commented out until each one's data is
+# restored from the 20261227T140633Z backup. Re-enable one at a time.
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: defaults
+  namespace: default
+spec:
+  interval: 5m
+  path: ./k8s/default
+  prune: true
+  dependsOn:
+    - name: kube-system-apps
+  sourceRef:
+    kind: GitRepository
+    name: default
 # ---
 # apiVersion: kustomize.toolkit.fluxcd.io/v1
 # kind: Kustomization
