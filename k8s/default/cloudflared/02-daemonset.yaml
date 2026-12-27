@@ -26,9 +26,6 @@ spec:
             - run
             - --protocol
             - quic
-            # Without this cloudflared picks the default-route NIC (enp0s6,
-            # 10.0.0.x) as the ICMP source, so WARP pings into the NetBird
-            # range only answer for the connector's own node. Pin it to wt0.
             - --icmpv4-src
             - $(NODE_IP)
             - --token
