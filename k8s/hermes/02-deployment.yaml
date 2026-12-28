@@ -22,7 +22,7 @@ spec:
       serviceAccountName: hermes
       containers:
         - name: hermes
-          image: nousresearch/hermes-agent:latest
+          image: nousresearch/hermes-agent:main-desktop
           imagePullPolicy: Always
           # gateway mode: persistent daemon serving chat platforms + OpenAI-compatible API
           args: ["gateway", "run"]
@@ -45,9 +45,8 @@ spec:
               cpu: "500m"
               memory: "2Gi"
             limits:
-              # 2-4Gi recommended; Chromium browser-automation is the memory hog
               cpu: "2000m"
-              memory: "4Gi"
+              memory: "6Gi"
           volumeMounts:
             - name: data
               mountPath: /opt/data
