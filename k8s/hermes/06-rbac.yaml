@@ -60,24 +60,22 @@ subjects:
     namespace: hermes
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: ClusterRole
 metadata:
-  name: hermes-restart
-  namespace: hermes
+  name: hermes-cluster-restart
 rules:
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
+kind: ClusterRoleBinding
 metadata:
-  name: hermes-restart
-  namespace: hermes
+  name: hermes-cluster-restart
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: hermes-restart
+  kind: ClusterRole
+  name: hermes-cluster-restart
 subjects:
   - kind: ServiceAccount
     name: hermes
