@@ -18,5 +18,5 @@ resources:
   - kite/03-deployment.yaml
   - kite/04-service.yaml
   # Prometheus
-  # - prometheus/01-helmrepository.yaml
-  # - prometheus/02-helmrelease.yaml
+  - prometheus/01-helmrepository.yaml
+  - prometheus/02-helmrelease.yaml
