@@ -28,8 +28,6 @@ spec:
           args: ["gateway", "run"]
           env:
             # dashboard runs as a supervised s6-rc service in the same container
-            - name: HERMES_DASHBOARD
-              value: "1"
             - name: HERMES_DASHBOARD_SESSION_TOKEN
               valueFrom:
                 secretKeyRef:
