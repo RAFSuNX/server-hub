@@ -46,7 +46,7 @@ spec:
               cpu: "100m"
             limits:
               memory: "128Mi"
-              cpu: "500m"
+              cpu: "200m"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532
