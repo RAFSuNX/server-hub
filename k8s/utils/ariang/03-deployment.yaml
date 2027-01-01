@@ -73,7 +73,7 @@ spec:
 
             limits:
 
-              cpu: "4000m"
+              cpu: "500m"
 
               memory: "8Gi"
           volumeMounts:

@@ -67,7 +67,7 @@ spec:
               cpu: "200m"
             limits:
               memory: "1Gi"
-              cpu: "2000m"
+              cpu: "500m"
           volumeMounts:
             - name: searxng-config
               mountPath: /etc/searxng/settings.yml
