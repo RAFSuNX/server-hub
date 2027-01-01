@@ -5,5 +5,6 @@ resources:
   - secret-stores/02-doppler-her.yaml
   - secret-stores/03-doppler-expertsschool.yaml
   - secret-stores/04-doppler-hermes.yaml
+  - secret-stores/05-doppler-counter.yaml
   - cloudflared/01-secret.yaml
   - cloudflared/02-daemonset.yaml

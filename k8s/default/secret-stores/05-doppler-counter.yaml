@@ -1,0 +1,18 @@
+# Doppler ClusterSecretStore for the "counter" project (config: prd).
+# Bootstrap token (out-of-band, not in git):
+#   kubectl create secret generic doppler-counter-token -n default \
+#     --from-literal=dopplerToken=<doppler service token for counter/prd>
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: doppler-counter
+spec:
+  provider:
+    doppler:
+      auth:
+        secretRef:
+          dopplerToken:
+            name: doppler-counter-token
+            key: dopplerToken
+            namespace: default

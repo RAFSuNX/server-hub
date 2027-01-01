@@ -165,3 +165,18 @@ spec:
 #   sourceRef:
 #     kind: GitRepository
 #     name: default
+# ---
+# apiVersion: kustomize.toolkit.fluxcd.io/v1
+# kind: Kustomization
+# metadata:
+#   name: counter
+#   namespace: default
+# spec:
+#   interval: 5m
+#   path: ./k8s/counter
+#   prune: true
+#   dependsOn:
+#     - name: defaults
+#   sourceRef:
+#     kind: GitRepository
+#     name: default
